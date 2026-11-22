@@ -242,6 +242,19 @@ python -m mazelab validate --input tmp.json
           开发中参考了课程讲义中关于栈、队列、优先队列与并查集的常规实现思路
 ```
 
+## 8. 提交版本与评阅说明
+
+| 项 | 内容 |
+| --- | --- |
+| 最终提交版本 | `v1.0.0`（Git tag，打在本提交上） |
+| 获取对应 commit | `git describe --tags` 或 `git rev-parse "v1.0.0^{commit}"` |
+| 仓库地址 | https://github.com/Calmthor/DS_Project （公开仓库，未登录也可浏览与克隆） |
+| 版本冻结日期 | 2026-11-22 |
+| 本版本验证结果 | `pytest` 全部用例通过；三种生成算法在 6 种尺寸下均通过四项自检；BFS 与 A\* 在 3 种生成算法 × 10×10 的迷宫上路径长度一致 |
+
+评阅者按第 3 节即可复现：`git clone` → 建虚拟环境 → `pip install -e ".[dev]"` → `pytest`。
+项目不依赖任何外部服务，除安装依赖外可离线运行；想看算法过程可执行 `mazelab play`。
+
 ## 目录结构
 
 ```text
