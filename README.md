@@ -164,8 +164,6 @@ for step in GENERATORS["kruskal"].generate_steps(4, 4, random.Random(1)):
     print(step.action, "分量数 =", step.extra.get("components"))
 ```
 
-**截图：** （待补充：CLI 运行截图或后续 Web 界面截图）
-
 ## 5. 测试与结果
 
 `pytest` 全部用例通过（0.5 秒内），覆盖：
