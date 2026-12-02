@@ -32,6 +32,20 @@ def _point(text: str) -> Point:
     return (row, col)
 
 
+def _size(text: str) -> int:
+    """命令行里的行列数：必须是正整数。
+
+    在 argparse 层就拒掉，避免把 ``Maze`` 的 ValueError 直接抛给用户看堆栈。
+    """
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"需要整数，收到 {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"必须为正整数，收到 {value}")
+    return value
+
+
 def _load(path: str) -> Maze:
     try:
         return Maze.load(path)
@@ -140,8 +154,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", metavar="command")
 
     gen = sub.add_parser("generate", help="生成迷宫")
-    gen.add_argument("--rows", type=int, default=10, help="行数")
-    gen.add_argument("--cols", type=int, default=10, help="列数")
+    gen.add_argument("--rows", type=_size, default=10, help="行数")
+    gen.add_argument("--cols", type=_size, default=10, help="列数")
     gen.add_argument("--algorithm", type=str.lower, choices=list(GENERATOR_NAMES), default="dfs", help="生成算法")
     gen.add_argument("--seed", type=int, default=None, help="随机种子（相同种子结果相同）")
     gen.add_argument("--format", choices=("ascii", "json"), default="ascii", help="输出格式")
@@ -162,8 +176,8 @@ def build_parser() -> argparse.ArgumentParser:
     validate_cmd.set_defaults(func=cmd_validate)
 
     play = sub.add_parser("play", help="交互式演示：选尺寸、生成、逐帧求解")
-    play.add_argument("--rows", type=int, default=None, help="行数（不给则运行时询问）")
-    play.add_argument("--cols", type=int, default=None, help="列数（不给则运行时询问）")
+    play.add_argument("--rows", type=_size, default=None, help="行数（不给则运行时询问）")
+    play.add_argument("--cols", type=_size, default=None, help="列数（不给则运行时询问）")
     play.add_argument("--algorithm", type=str.lower, choices=list(GENERATOR_NAMES), default=None, help="生成算法")
     play.add_argument("--solver", type=str.lower, choices=list(SOLVER_NAMES), default=None, help="求解算法")
     play.add_argument("--delay", type=float, default=DEFAULT_DELAY, help="每帧停留秒数")

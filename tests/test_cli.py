@@ -127,6 +127,18 @@ def test_bad_arguments_exit_with_usage(argv: list[str]) -> None:
     assert excinfo.value.code == 2
 
 
+@pytest.mark.parametrize("argv", [
+    ["generate", "--rows", "0"],
+    ["generate", "--cols", "-3"],
+    ["play", "--rows", "0", "--cols", "5"],
+])
+def test_non_positive_size_is_rejected(argv: list[str]) -> None:
+    """0 或负数应由 argparse 直接拒绝，而不是抛出 Python 堆栈。"""
+    with pytest.raises(SystemExit) as excinfo:
+        main(argv)
+    assert excinfo.value.code == 2
+
+
 def test_missing_required_input_argument() -> None:
     with pytest.raises(SystemExit):
         main(["solve"])
