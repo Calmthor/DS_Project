@@ -46,6 +46,22 @@ def test_detects_cycle() -> None:
     assert "全连通" not in failing_names(maze)
 
 
+def test_cycle_is_detected_even_when_disconnected() -> None:
+    """左边 2×2 成环、右边一列断开：通道数恰好 = 格数 − 1，也必须报成环。"""
+    maze = Maze(2, 3)
+    for a, b in [((0, 0), (0, 1)), ((0, 1), (1, 1)), ((1, 1), (1, 0)), ((1, 0), (0, 0)),
+                 ((0, 2), (1, 2))]:
+        maze.carve(a, b)
+    assert len(maze.passages()) == maze.size - 1
+    assert failing_names(maze) == {"全连通", "无环"}
+
+
+def test_disconnected_forest_is_not_reported_as_cyclic() -> None:
+    maze = Maze(2, 2)
+    maze.carve((0, 0), (0, 1))
+    assert failing_names(maze) == {"全连通"}
+
+
 def test_validate_structure_ignores_connectivity() -> None:
     """结构检查只看自洽性：没通路的迷宫结构上是合法的，应当报"无解"而不是"非法"。"""
     maze = Maze(2, 2)  # 一格都没打通

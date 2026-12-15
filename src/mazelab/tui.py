@@ -26,6 +26,7 @@ from mazelab.solvers import NAMES as SOLVER_NAMES, SOLVERS
 
 DEFAULT_DELAY = 1.0
 MAX_SIZE = 40
+STATUS_COLS = 46  # 状态行（"步骤 … 路径长度 …"）最长占的列数，汉字按两列算
 
 RESET = "\x1b[0m"
 
@@ -113,13 +114,16 @@ def _ansi_supported() -> bool:
     return _ansi_ready
 
 
-def _fits(lines: int) -> bool:
-    """终端高度是否放得下一整帧（放不下就别原地重绘）。"""
+def _fits(lines: int, cols: int = 0) -> bool:
+    """终端是否放得下一整帧（放不下就别原地重绘）。
+
+    宽度也要看：一行超宽会折成两行，光标上移的行数就不够，旧帧会残留在屏幕上。
+    """
     try:
-        height = shutil.get_terminal_size().lines
+        size = shutil.get_terminal_size()
     except OSError:
         return False
-    return height <= 0 or lines < height
+    return (size.lines <= 0 or lines < size.lines) and (size.columns <= 0 or cols < size.columns)
 
 
 def color_enabled(requested: bool) -> bool:
@@ -135,6 +139,10 @@ class _Keyboard:
 
     Windows 用 msvcrt，其余平台用 select + cbreak；标准输入不是终端时直接禁用，
     这样重定向/管道场景不会卡住。
+
+    播放期间用 ``with keyboard:`` 包住，cbreak 只在进入时设一次、退出时还原。
+    不能每次轮询都切换：``tty.setcbreak`` 默认会清空还没读的输入，
+    两次轮询之间按下的键会全部丢掉；切回普通模式的间隙里按键还会回显，弄乱画面。
     """
 
     def __init__(self) -> None:
@@ -142,6 +150,28 @@ class _Keyboard:
             self.enabled = sys.stdin is not None and sys.stdin.isatty()
         except Exception:  # 某些测试替身没有 isatty()
             self.enabled = False
+        self._saved: list | None = None  # 进入 cbreak 之前的终端设置
+
+    def __enter__(self) -> _Keyboard:
+        if self.enabled and os.name != "nt":
+            try:
+                import termios
+                import tty
+
+                fd = sys.stdin.fileno()
+                self._saved = termios.tcgetattr(fd)
+                tty.setcbreak(fd)
+            except Exception:
+                self.enabled = False
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        if self._saved is not None:
+            import termios
+
+            # FLUSH：播放时多按的键不要漏给之后的 shell
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSAFLUSH, self._saved)
+            self._saved = None
 
     def read(self, timeout: float | None) -> str | None:
         """读一个按键；返回 None 表示超时（或键盘不可用）。"""
@@ -156,6 +186,10 @@ class _Keyboard:
                 if ch == "\x03":  # Ctrl+C 在原始模式下不会自动抛异常
                     raise KeyboardInterrupt
                 return ch
+            if not self.enabled:  # 输入端中途关闭：补足剩余时间，之后不再读键盘
+                if deadline is not None:
+                    time.sleep(max(0.0, deadline - time.monotonic()))
+                return None
             if deadline is not None and time.monotonic() >= deadline:
                 return None
             time.sleep(0.02)
@@ -169,21 +203,19 @@ class _Keyboard:
             return None
         try:
             import select
-            import termios
-            import tty
 
             fd = sys.stdin.fileno()
-            old = termios.tcgetattr(fd)
-            try:
-                tty.setcbreak(fd)
-                ready, _, _ = select.select([fd], [], [], 0)
-                if not ready:
-                    return None
-                return sys.stdin.read(1)
-            finally:
-                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            ready, _, _ = select.select([fd], [], [], 0)
+            if not ready:
+                return None
+            # 直接读 fd：sys.stdin.read(1) 会把后面的键一并吸进缓冲区，select 就看不到了
+            data = os.read(fd, 1)
         except Exception:
+            data = b""
+        if not data:
+            self.enabled = False
             return None
+        return data.decode("ascii", "replace")
 
 
 # ---------- 渲染 ----------
@@ -280,7 +312,7 @@ def cell_mark(
     if pos in snapshot.frontier:
         return ("." if ascii_mode else "·"), "frontier"
     if pos in snapshot.visited:
-        return ("." if ascii_mode else "o"), "visited"
+        return "o", "visited"
     return " ", ""
 
 
@@ -367,13 +399,13 @@ def legend(color: bool = True, ascii_arrows: bool = False) -> str:
 class _Screen:
     """原地重绘：每帧覆盖上一帧，避免刷屏。
 
-    只有当终端够高、且支持 ANSI 时才原地重绘；否则退化为逐帧追加，
-    这样帧比窗口高的时候不会因为换行导致光标回不到正确位置。
+    只有当终端够高够宽、且支持 ANSI 时才原地重绘；否则退化为逐帧追加，
+    这样帧比窗口大的时候不会因为换行导致光标回不到正确位置。
     """
 
-    def __init__(self, min_lines: int = 0) -> None:
+    def __init__(self, min_lines: int = 0, min_cols: int = 0) -> None:
         self._lines = 0
-        self._live = _ansi_supported() and _fits(min_lines)
+        self._live = _ansi_supported() and _fits(min_lines, min_cols)
 
     @property
     def live(self) -> bool:
@@ -454,29 +486,30 @@ def run_demo(
     print(f"{hint}；用 --delay 0.2 可加快（当前每步 {delay:g}s）")
     print()
 
-    screen = _Screen(min_lines=2 * rows + 3)
+    screen = _Screen(min_lines=2 * rows + 3, min_cols=max(4 * cols + 1, STATUS_COLS))
     if not screen.live:
         print("（终端放不下整帧或未启用 ANSI，改为逐帧追加输出）")
     final: StepSnapshot | None = None
     step_no = 0
     try:
-        for step_no, snapshot in enumerate(SOLVERS[solver].solve_steps(maze, start, goal), 1):
-            picture = render(
-                maze, snapshot, start, goal, color=use_color, ascii_arrows=ascii_arrows
-            )
-            status = f"步骤 {step_no:3d}  {snapshot.action}"
-            screen.paint(f"{picture}\n{status}\n")
-            final = snapshot
+        with keyboard:
+            for step_no, snapshot in enumerate(SOLVERS[solver].solve_steps(maze, start, goal), 1):
+                picture = render(
+                    maze, snapshot, start, goal, color=use_color, ascii_arrows=ascii_arrows
+                )
+                status = f"步骤 {step_no:3d}  {snapshot.action}"
+                screen.paint(f"{picture}\n{status}\n")
+                final = snapshot
 
-            if keyboard.enabled:
-                if keyboard.read(delay) == " ":
-                    screen.paint(f"{picture}\n{status}\n⏸  已暂停，按空格继续\n")
-                    while True:
-                        key = keyboard.read(None)
-                        if key is None or key == " ":
-                            break
-            elif delay > 0:
-                time.sleep(delay)
+                if keyboard.enabled:
+                    if keyboard.read(delay) == " ":
+                        screen.paint(f"{picture}\n{status}\n⏸  已暂停，按空格继续\n")
+                        while True:
+                            key = keyboard.read(None)
+                            if key is None or key == " ":
+                                break
+                elif delay > 0:
+                    time.sleep(delay)
     except KeyboardInterrupt:
         print()
         print("已中断（未完成求解）")

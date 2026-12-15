@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from mazelab.core.disjoint_set import DisjointSet
 from mazelab.core.maze import E, N, S, W, Maze
 
 
@@ -87,11 +88,24 @@ def _check_connectivity(maze: Maze) -> Check:
 
 
 def _check_acyclic(maze: Maze) -> Check:
-    """无环 ⇔ 通道数 = 格数 − 1（此时连通图必然是一棵树）。"""
-    passages = len(maze.passages())
-    expected = maze.size - 1
-    detail = f"通道 {passages} 条，期望 {expected} 条（格数 − 1）"
-    return Check("无环", passages == expected, detail)
+    """逐条通道并入并查集：两端早已连通的通道就是多余的，会成环。
+
+    不能只比较"通道数 = 格数 − 1"——那要求迷宫连通。不连通时，
+    一处成环、另一处断开会正好抵消；而没有环的断开迷宫又会被误报成有环。
+    """
+    passages = maze.passages()
+    dsu = DisjointSet(maze.size)
+    extra = [
+        (a, b)
+        for a, b in passages
+        if not dsu.union(a[0] * maze.cols + a[1], b[0] * maze.cols + b[1])
+    ]
+    detail = f"通道 {len(passages)} 条"
+    if extra:
+        detail += f"，其中 {len(extra)} 条成环，如 {extra[0][0]} — {extra[0][1]}"
+    else:
+        detail += "，没有多余通道"
+    return Check("无环", not extra, detail)
 
 
 def validate_structure(maze: Maze) -> Report:

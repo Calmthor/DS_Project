@@ -212,3 +212,16 @@ def test_dead_cells_are_actually_found() -> None:
 def test_unknown_solver_raises() -> None:
     with pytest.raises(ValueError, match="未知的求解算法"):
         solve("dfs", Maze(2, 2), (0, 0), (1, 1))
+
+
+@pytest.mark.parametrize("algorithm", ALGORITHMS)
+@pytest.mark.parametrize("solvable", [True, False])
+def test_capture_false_yields_only_the_final_frame(algorithm: str, solvable: bool) -> None:
+    """一键求解不构造中间快照，但最后一帧的结论必须和逐步演示一致。"""
+    maze = fully_open(5, 6) if solvable else Maze(5, 6)
+    module = SOLVERS[algorithm]
+    full = list(module.solve_steps(maze, (0, 0), (4, 5)))
+    quick = list(module.solve_steps(maze, (0, 0), (4, 5), capture=False))
+    assert len(quick) == 1 and quick[0].done
+    assert quick[0].path == full[-1].path
+    assert quick[0].extra["expanded"] == full[-1].extra["expanded"]

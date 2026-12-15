@@ -63,8 +63,11 @@ def _emit(text: str, output: str | None) -> None:
     """有 ``--output`` 就写文件，否则打到标准输出。"""
     if output:
         target = Path(output)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text + "\n", encoding="utf-8")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(f"写入失败：{exc}") from None
         print(f"已写入 {target}")
     else:
         print(text)
