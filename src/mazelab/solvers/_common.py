@@ -11,8 +11,8 @@ from collections.abc import Callable, Iterator
 from mazelab.core.maze import Maze, Point
 from mazelab.core.snapshot import StepSnapshot
 
-# 求解器模块里 solve_steps 的统一签名：(maze, start, goal)
-StepFn = Callable[[Maze, Point, Point], Iterator[StepSnapshot]]
+# 求解器模块里 solve_steps 的统一签名：(maze, start, goal, *, capture)
+StepFn = Callable[..., Iterator[StepSnapshot]]
 
 
 def check_endpoints(maze: Maze, start: Point, goal: Point) -> None:
@@ -26,9 +26,11 @@ def collect_path(step_fn: StepFn, maze: Maze, start: Point, goal: Point) -> list
 
     约定：``solve_steps()`` 结束时一定产出 ``done=True`` 的快照，
     且该快照的 ``path`` 就是最终结果（无解时为空列表）。
+    这里只要结果，所以用 ``capture=False`` 跳过中间帧——每帧都要复制
+    visited / 队列 / 路径，全部走完会退化成 O(n²)。
     """
     path: list[Point] | None = None
-    for snapshot in step_fn(maze, start, goal):
+    for snapshot in step_fn(maze, start, goal, capture=False):
         if snapshot.done:
             path = snapshot.path or None
     return path

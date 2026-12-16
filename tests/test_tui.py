@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import sys
+import time
 
 import pytest
 
@@ -22,6 +25,7 @@ from mazelab.tui import (
     cell_mark,
     color_enabled,
     head_char,
+    legend,
     render,
     route_dirs,
     route_glyph,
@@ -43,6 +47,12 @@ class _FakeKeyboard:
 
     def __init__(self, keys: list[str]) -> None:
         self.keys = list(keys)
+
+    def __enter__(self) -> _FakeKeyboard:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        pass
 
     def read(self, timeout: float | None = None) -> str | None:
         return self.keys.pop(0) if self.keys else None
@@ -248,6 +258,17 @@ def test_solver_snapshots_expose_route() -> None:
             assert snapshot.current is None or route[-1] == snapshot.current
 
 
+def test_ascii_mode_separates_visited_from_frontier() -> None:
+    """ASCII 模式下"走过的"和"候选"符号不能相同，且要和图例一致。"""
+    snapshot = StepSnapshot(action="", visited={(0, 1)}, frontier={(1, 0)})
+    ends = {"start": (0, 0), "goal": (1, 1), "head": "o", "ascii_mode": True}
+    visited, _ = cell_mark(snapshot, (0, 1), **ends)
+    frontier, _ = cell_mark(snapshot, (1, 0), **ends)
+    assert visited != frontier
+    text = legend(color=False, ascii_arrows=True)
+    assert f"{visited} 走过的" in text and f"{frontier} 候选" in text
+
+
 # ---------- 交互与暂停 ----------
 
 
@@ -270,6 +291,45 @@ def test_space_pauses_and_resumes(capsys) -> None:
 def test_keyboard_disabled_when_stdin_is_not_tty() -> None:
     assert _Keyboard().enabled is False
     assert _Keyboard().read(0) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="pty 只在 POSIX 上可用，Windows 走 msvcrt")
+def test_keyboard_reads_keys_from_a_real_terminal(monkeypatch) -> None:
+    """用真的伪终端验证：两次轮询之间按下的键不能丢，也不能回显到画面上。
+
+    假键盘测不出这个问题——旧实现每次轮询都重设 cbreak，顺带把没读的键清空了。
+    """
+    import pty
+    import termios
+
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    try:
+        with open(slave, encoding="utf-8", closefd=False) as stdin:
+            monkeypatch.setattr(sys, "stdin", stdin)
+            with _Keyboard() as keyboard:
+                assert keyboard.enabled
+                assert not termios.tcgetattr(slave)[3] & termios.ECHO
+                assert keyboard.read(0) is None
+                os.write(master, b"x ")
+                time.sleep(0.05)
+                assert keyboard.read(0.5) == "x"
+                assert keyboard.read(0.5) == " "
+                assert keyboard.read(0) is None
+            assert termios.tcgetattr(slave) == before  # 退出后终端设置还原
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+@pytest.mark.parametrize("columns, live", [(80, False), (120, True)])
+def test_screen_checks_terminal_width(monkeypatch, columns: int, live: bool) -> None:
+    """25 列迷宫一行 101 个字符：80 列终端会折行，不能原地重绘。"""
+    monkeypatch.setattr("mazelab.tui._ansi_supported", lambda: True)
+    monkeypatch.setattr(
+        "mazelab.tui.shutil.get_terminal_size", lambda: os.terminal_size((columns, 50))
+    )
+    assert _Screen(min_lines=11, min_cols=101).live is live
 
 
 def test_color_disabled_when_stdout_is_not_tty() -> None:

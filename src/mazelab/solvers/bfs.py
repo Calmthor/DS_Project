@@ -19,8 +19,13 @@ from mazelab.core.snapshot import Point, StepSnapshot
 from ._common import check_endpoints, collect_path, retire_dead
 
 
-def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]:
-    """逐步求解：每次出队一个格子并扩展其未访问邻居。"""
+def solve_steps(
+    maze: Maze, start: Point, goal: Point, *, capture: bool = True
+) -> Iterator[StepSnapshot]:
+    """逐步求解：每次出队一个格子并扩展其未访问邻居。
+
+    ``capture=False`` 时只产出最后一帧（``done=True``），不构造中间快照。
+    """
     check_endpoints(maze, start, goal)
 
     visited: set[Point] = {start}
@@ -41,14 +46,15 @@ def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]
     closed: set[Point] = set()          # 已经扩展过的格子
     children: dict[Point, int] = {}     # 每个格子还有几个"没被判定为死路"的子节点
     dead: set[Point] = set()            # 确定走不通的格子（只增不减）
-    yield StepSnapshot(
-        action=f"起点 {start} 入队",
-        current=start,
-        structure=list(queue),
-        visited=set(visited),
-        frontier=set(queue),
-        extra={"expanded": 0, "route": [start], "dead": set(dead)},
-    )
+    if capture:
+        yield StepSnapshot(
+            action=f"起点 {start} 入队",
+            current=start,
+            structure=list(queue),
+            visited=set(visited),
+            frontier=set(queue),
+            extra={"expanded": 0, "route": [start], "dead": set(dead)},
+        )
 
     expanded = 0
     while queue:
@@ -80,6 +86,9 @@ def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]
                     },
                 )
                 return
+
+        if not capture:
+            continue
 
         # 扩展完再判断：这一格若没有存活子节点，就确定是死路，并向上传递
         retire_dead(cur, parent=parent, children=children, closed=closed, dead=dead)

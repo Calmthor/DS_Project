@@ -263,7 +263,8 @@ class Maze:
     @classmethod
     def load(cls, path: str | Path) -> Maze:
         try:
-            text = Path(path).read_text(encoding="utf-8")
+            # utf-8-sig：部分 Windows 编辑器保存时会在文件头加 BOM，有没有都能读
+            text = Path(path).read_text(encoding="utf-8-sig")
         except OSError as exc:
             raise ValueError(f"无法读取迷宫文件 {path}：{exc}") from exc
         return cls.from_json(text)

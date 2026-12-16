@@ -32,8 +32,13 @@ def manhattan(a: Point, b: Point) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]:
-    """逐步求解：每次从优先队列取 f 值最小的格子并扩展。"""
+def solve_steps(
+    maze: Maze, start: Point, goal: Point, *, capture: bool = True
+) -> Iterator[StepSnapshot]:
+    """逐步求解：每次从优先队列取 f 值最小的格子并扩展。
+
+    ``capture=False`` 时只产出最后一帧（``done=True``），不构造中间快照。
+    """
     check_endpoints(maze, start, goal)
 
     if start == goal:
@@ -55,14 +60,15 @@ def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]
     # 堆元素 (f, -g, 坐标)：f 相同时 -g 更小（即 g 更大）的先出，优先走更深的节点
     heap: list[tuple[int, int, Point]] = [(manhattan(start, goal), 0, start)]
 
-    yield StepSnapshot(
-        action=f"起点 {start} 入堆，h={manhattan(start, goal)}",
-        current=start,
-        structure=[(manhattan(start, goal), start)],
-        visited=set(),
-        frontier={start},
-        extra={"expanded": 0, "route": [start], "dead": set(dead)},
-    )
+    if capture:
+        yield StepSnapshot(
+            action=f"起点 {start} 入堆，h={manhattan(start, goal)}",
+            current=start,
+            structure=[(manhattan(start, goal), start)],
+            visited=set(),
+            frontier={start},
+            extra={"expanded": 0, "route": [start], "dead": set(dead)},
+        )
 
     expanded = 0
     while heap:
@@ -103,6 +109,9 @@ def solve_steps(maze: Maze, start: Point, goal: Point) -> Iterator[StepSnapshot]
                 parent[nb] = cur
                 children[cur] = children.get(cur, 0) + 1
                 heapq.heappush(heap, (tentative + manhattan(nb, goal), -tentative, nb))
+
+        if not capture:
+            continue
 
         # 扩展完再判断死路：没有存活子节点就确定走不通，并沿父链向上传递
         retire_dead(cur, parent=parent, children=children, closed=closed, dead=dead)

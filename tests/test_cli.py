@@ -149,3 +149,19 @@ def test_version_flag(capsys) -> None:
         main(["--version"])
     assert excinfo.value.code == 0
     assert "mazelab" in capsys.readouterr().out
+
+
+def test_unwritable_output_reports_error(tmp_path) -> None:
+    """--output 指到目录时给一句话提示，而不是 Python 堆栈。"""
+    with pytest.raises(SystemExit) as excinfo:
+        main(["generate", "--rows", "3", "--cols", "3", "--output", str(tmp_path)])
+    assert "写入失败" in str(excinfo.value.code)
+
+
+def test_json_with_bom_is_accepted(tmp_path) -> None:
+    """部分 Windows 编辑器会在 UTF-8 文件头加 BOM，手工改过的迷宫也要能读。"""
+    maze_file = tmp_path / "bom.json"
+    main(["generate", "--rows", "4", "--cols", "4", "--seed", "1",
+          "--format", "json", "--output", str(maze_file)])
+    maze_file.write_text(maze_file.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert main(["validate", "--input", str(maze_file)]) == 0
